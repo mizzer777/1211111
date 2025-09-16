@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Taxi ↔ Passenger — Dual Column Swipe · Auto + Per‑Row + Speed & Shuffle</title>
+  <style>
+    :root{
+      --bg:#0b0f13;--card:#121821;--text:#e8eef5;--sub:#96a4b8;--muted:#1b2330;
+      --left:#172234;--right:#233045;--accent:#3ba6ff;--ok:#32d583;
+    }
+    *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,#0b0f13 0%,#0f1622 100%);font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial,"Noto Sans",sans-serif;color:var(--text)}
+    .app{height:100%;display:flex;flex-direction:column;padding:12px;gap:10px}
+    .topbar{display:flex;justify-content:space-between;align-items:center;background:rgba(255,255,255,0.03);border:1px solid #1e2a3b;border-radius:14px;padding:10px 12px}
+    .title{display:flex;align-items:center;gap:10px;color:#9ab0c8}
+    .badge{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--muted);font-size:16px}
+    .controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+    .select, .btn{appearance:none;background:#0d141f;border:1px solid #1e2a3b;color:#8aa3c0;border-radius:10px;padding:6px 10px;font-size:12px}
+    .btn{cursor:pointer}
+    .btn.on{border-color:#274c36;color:#bff5d3;box-shadow:0 0 0 2px rgba(50,213,131,.12) inset}
+    .grid{flex:1;min-height:0;background:linear-gradient(180deg,rgba(255,255,255,.02),rgba(255,255,255,0));border:1px solid #1e2a3b;border-radius:16px;padding:12px;overflow:auto}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;align-items:stretch}
+    .bubble{padding:12px;border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.25);min-height:86px;display:flex;flex-direction:column;justify-content:center}
+    .bubble.left{background:var(--left);border-top-left-radius:8px}
+    .bubble .en{font-weight:600}
+    .bubble .ru{color:var(--sub)}
+    .hdr{display:flex;align-items:center;gap:8px;margin-bottom:6px;color:#9bb1c9;font-size:13px}
+    .avatar{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--muted);font-size:16px}
+
+    /* Right slot */
+    .slot{position:relative;border:1px dashed #2b394f;border-radius:16px;overflow:hidden;background:rgba(255,255,255,0.02);min-height:106px;display:flex;flex-direction:column}
+    .slot .top{display:flex;align-items:center;gap:8px;justify-content:space-between;border-bottom:1px dashed #253247;padding:6px 8px;color:#8aa3c0;font-size:12px}
+    .mini{display:flex;gap:6px}
+    .mini .mbtn{background:#0d141f;border:1px solid #1e2a3b;color:#8aa3c0;border-radius:8px;padding:4px 8px;font-size:12px;cursor:pointer}
+    .mini .mbtn.on{border-color:#274c36;color:#bff5d3}
+    .slot .viewport{position:relative;flex:1;display:flex;align-items:center;justify-content:center;perspective:1200px;touch-action:none}
+    .page{width:100%;padding:10px 12px;transform-style:preserve-3d;backface-visibility:hidden;will-change:transform,opacity}
+    .page .en{text-align:center;font-weight:600}
+    .page .ru{text-align:center;color:var(--sub)}
+    .ghost-up,.ghost-down{position:absolute;left:50%;transform:translateX(-50%);padding:6px 10px;border-radius:999px;font-size:12px;opacity:0;pointer-events:none}
+    .ghost-up{top:8px;background:rgba(50,213,131,.12);color:#b5ffd2;border:1px solid rgba(50,213,131,.35)}
+    .ghost-down{bottom:8px;background:rgba(255,107,107,.12);color:#ffb3b3;border:1px solid rgba(255,107,107,.35)}
+    .shadow-top,.shadow-bottom{position:absolute;left:10px;right:10px;height:42%;pointer-events:none;opacity:0;mix-blend-mode:multiply;background:linear-gradient(180deg,rgba(0,0,0,.25),rgba(0,0,0,0));border-radius:10px}
+    .shadow-bottom{top:auto;bottom:10px;transform:scaleY(-1)}
+    .toast{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#0d141f;border:1px solid #1e2a3b;padding:8px 12px;border-radius:12px;color:#8aa3c0;font-size:12px}
+
+    @media (max-width:880px){.row{grid-template-columns:1fr}.slot .top{flex-wrap:wrap;gap:6px}}
+
+    /* Language modes */
+    body[data-mode="en"] .ru{display:none}
+    body[data-mode="ru"] .en{display:none}
+  </style>
+</head>
+<body data-mode="both">
+  <div class="app">
+    <div class="topbar">
+      <div class="title"><div class="badge">🗨️</div><div>Taxi ↔ Passenger · swipe to choose</div></div>
+      <div class="controls">
+        <label style="color:#8aa3c0;font-size:12px">Language:</label>
+        <select id="langSel" class="select">
+          <option value="both">EN + RU</option>
+          <option value="en">EN only</option>
+          <option value="ru">RU only</option>
+        </select>
+        <label style="color:#8aa3c0;font-size:12px">Speed:</label>
+        <select id="speedSel" class="select" title="Скорость автолистывания">
+          <option value="3400">Медленно</option>
+          <option value="2200" selected>Нормально</option>
+          <option value="1200">Быстро</option>
+        </select>
+        <button id="shuffleBtn" class="btn" aria-pressed="false" title="Случайный порядок при авто">Случайно: Выкл</button>
+        <button id="autoBtn" class="btn" aria-pressed="false" title="Авто-пролистывание всех блоков">Авто: Выкл</button>
+      </div>
+    </div>
+
+    <div class="grid" id="grid"></div>
+
+    <div class="toast">Свайп ↑/↓ внутри правых блоков (двигается только текст). Долгий тап — сброс. ▶ ⏸ ⏮ ⏭ — управление строкой. «Скорость» и «Случайно» — для авто.</div>
+  </div>
+
+  <script>
+    const ROWS = [{id:"greet",left:{en:"Good afternoon!",ru:"Добрый день!"},options:[{en:"Hello!",ru:"Здравствуйте!"},{en:"Hi there!",ru:"Привет!"},{en:"Good afternoon!",ru:"Добрый день!"},{en:"Good evening!",ru:"Добрый вечер!"},{en:"Hello, driver.",ru:"Здравствуйте, водитель."},{en:"Hi, how are you?",ru:"Привет, как дела?"}]},{id:"dest",left:{en:"Where to?",ru:"Куда едем?"},options:[{en:"To the airport, please.",ru:"В аэропорт, пожалуйста."},{en:"To the city center.",ru:"В центр."},{en:"To the train station.",ru:"На вокзал."},{en:"To this address.",ru:"По этому адресу."},{en:"I’ll drop a pin.",ru:"Скину метку."},{en:"Could you follow the GPS?",ru:"Следуйте по навигатору, пожалуйста."}]},{id:"route",left:{en:"Which route do you prefer?",ru:"Каким маршрутом поедем?"},options:[{en:"The fastest route, please.",ru:"Самым быстрым маршрутом, пожалуйста."},{en:"Avoid toll roads, please.",ru:"Избегайте платных дорог, пожалуйста."},{en:"Avoid traffic, please.",ru:"Объезжайте пробки, пожалуйста."},{en:"The cheapest route, please.",ru:"Подешевле, пожалуйста."},{en:"Please follow your GPS.",ru:"Езжайте по вашему навигатору."}]},{id:"stops",left:{en:"Do you need to stop?",ru:"Нужно остановиться по дороге?"},options:[{en:"Please stop here.",ru:"Остановите здесь, пожалуйста."},{en:"Stop by the store, please.",ru:"Зайдём в магазин, пожалуйста."},{en:"One minute, please wait.",ru:"Одну минуту, пожалуйста, подождите."},{en:"At the corner, please.",ru:"На углу, пожалуйста."},{en:"At the entrance, please.",ru:"У входа, пожалуйста."}]},{id:"speed",left:{en:"Is the speed comfortable?",ru:"Скорость устраивает?"},options:[{en:"Could you drive slower?",ru:"Можно помедленнее?"},{en:"Could you drive faster?",ru:"Можно побыстрее?"},{en:"This is fine, thanks.",ru:"Так нормально, спасибо."}]},{id:"comfort",left:{en:"Is the temperature okay?",ru:"Температура в салоне норм?"},options:[{en:"Could you turn the AC up?",ru:"Можно сделать холоднее?"},{en:"Could you turn the AC down?",ru:"Можно потеплее?"},{en:"All good, thanks.",ru:"Всё хорошо, спасибо."}]},{id:"music",left:{en:"Is the music okay?",ru:"Музыка не мешает?"},options:[{en:"Could you turn it down?",ru:"Можно потише?"},{en:"Could you turn it up?",ru:"Можно погромче?"},{en:"It’s fine.",ru:"Всё нормально."},{en:"Could you change the station?",ru:"Можно сменить станцию?"}]},{id:"window",left:{en:"Window open or closed?",ru:"Окно открыть или закрыть?"},options:[{en:"Please open the window a bit.",ru:"Откройте окно чуть-чуть, пожалуйста."},{en:"Please close the window.",ru:"Закройте окно, пожалуйста."},{en:"It’s fine as is.",ru:"Так нормально."}]},{id:"smell",left:{en:"Is everything okay inside?",ru:"Всё ли устраивает в салоне?"},options:[{en:"Could you turn off the air freshener?",ru:"Выключите освежитель, пожалуйста."},{en:"Could you ventilate a bit?",ru:"Проветрите немного, пожалуйста."},{en:"All good, thanks.",ru:"Всё хорошо, спасибо."}]},{id:"water",left:{en:"Would you like some water?",ru:"Хотите воды?"},options:[{en:"Yes, please.",ru:"Да, пожалуйста."},{en:"No, thank you.",ru:"Нет, спасибо."},{en:"Just a little, please.",ru:"Чуть-чуть, пожалуйста."},{en:"Room temperature, please.",ru:"Комнатной температуры, пожалуйста."},{en:"Cold, please.",ru:"Холодную, пожалуйста."},{en:"Sparkling, please.",ru:"С газом, пожалуйста."},{en:"Still, please.",ru:"Без газа, пожалуйста."}]},{id:"type",left:{en:"Still or sparkling?",ru:"Без газа или с газом?"},options:[{en:"Still, please.",ru:"Без газа, пожалуйста."},{en:"Sparkling, please.",ru:"С газом, пожалуйста."},{en:"Either is fine.",ru:"Любая подойдёт."},{en:"Whichever you have.",ru:"Какая есть."}]},{id:"temp",left:{en:"Cold or room temperature?",ru:"Холодная или комнатной температуры?"},options:[{en:"Cold, please.",ru:"Холодную, пожалуйста."},{en:"Room temperature, please.",ru:"Комнатной температуры, пожалуйста."},{en:"With ice, please.",ru:"Со льдом, пожалуйста."},{en:"No ice, please.",ru:"Без льда, пожалуйста."}]},{id:"container",left:{en:"Bottle or glass?",ru:"Бутылка или стакан?"},options:[{en:"A bottle, please.",ru:"Бутылку, пожалуйста."},{en:"A glass, please.",ru:"Стакан, пожалуйста."},{en:"A small bottle, please.",ru:"Маленькую бутылку, пожалуйста."},{en:"A large bottle, please.",ru:"Большую бутылку, пожалуйста."}]},{id:"lemon",left:{en:"With lemon or without?",ru:"С лимоном или без?"},options:[{en:"With lemon, please.",ru:"С лимоном, пожалуйста."},{en:"No lemon, thanks.",ru:"Без лимона, спасибо."},{en:"Just a slice.",ru:"Дольку, пожалуйста."}]},{id:"charge",left:{en:"Do you need a charger?",ru:"Нужна зарядка?"},options:[{en:"Do you have a USB-C cable?",ru:"Есть кабель USB-C?"},{en:"Can I use the charger?",ru:"Можно воспользоваться зарядкой?"},{en:"No, thanks.",ru:"Нет, спасибо."}]},{id:"wifi",left:{en:"There is Wi‑Fi in the car.",ru:"В машине есть Wi‑Fi."},options:[{en:"What’s the password, please?",ru:"Подскажите пароль, пожалуйста."},{en:"No need, thanks.",ru:"Не нужно, спасибо."}]},{id:"seat",left:{en:"Do you need a child seat?",ru:"Нужное детское кресло?"},options:[{en:"Yes, for a toddler.",ru:"Да, для малыша."},{en:"No, we’re fine.",ru:"Нет, не нужно."}]},{id:"pet",left:{en:"Are you traveling with a pet?",ru:"Путешествуете с животным?"},options:[{en:"Yes, a small dog.",ru:"Да, маленькая собака."},{en:"Yes, a cat in a carrier.",ru:"Да, кот в переноске."},{en:"No pets.",ru:"Без животных."}]},{id:"smoke",left:{en:"No smoking in the car.",ru:"Курение в машине запрещено."},options:[{en:"Of course, no problem.",ru:"Конечно, без проблем."},{en:"Could we stop for a smoke?",ru:"Можно остановиться покурить?"}]},{id:"luggage",left:{en:"Do you need the trunk?",ru:"Открыть багажник?"},options:[{en:"Yes, please. I have luggage.",ru:"Да, пожалуйста. У меня багаж."},{en:"No, I’ll keep it with me.",ru:"Нет, возьму с собой."},{en:"Could you help with the bags?",ru:"Помогите с сумками, пожалуйста."}]},{id:"call",left:{en:"Should I call on arrival?",ru:"Позвонить при подъезде?"},options:[{en:"Yes, please call me.",ru:"Да, позвоните мне, пожалуйста."},{en:"Text me, please.",ru:"Напишите мне, пожалуйста."},{en:"No, I’ll be waiting outside.",ru:"Не нужно, я буду ждать снаружи."}]},{id:"pay",left:{en:"How would you like to pay?",ru:"Как будете оплачивать?"},options:[{en:"By card, please.",ru:"Картой, пожалуйста."},{en:"Cash, please.",ru:"Наличными, пожалуйста."},{en:"Apple Pay works?",ru:"Можно Apple Pay?"},{en:"Split payment?",ru:"Можно разделить платёж?"},{en:"Do you have change?",ru:"У вас есть сдача?"}]},{id:"receipt",left:{en:"Do you need a receipt?",ru:"Нужен чек?"},options:[{en:"Yes, please.",ru:"Да, пожалуйста."},{en:"No, thanks.",ru:"Нет, спасибо."},{en:"Send it to email?",ru:"Пришлите на email?"},{en:"Send by SMS, please.",ru:"Пришлите по SMS, пожалуйста."}]},{id:"tip",left:{en:"Would you like to add a tip?",ru:"Добавите чаевые?"},options:[{en:"Yes, I’ll add a tip.",ru:"Да, оставлю чаевые."},{en:"Please round up.",ru:"Пожалуйста, округлите."},{en:"Not this time, thanks.",ru:"В этот раз без чаевых, спасибо."}]},{id:"lang",left:{en:"Which language is better for you?",ru:"На каком языке удобнее?"},options:[{en:"English is fine.",ru:"Подойдёт английский."},{en:"Russian, please.",ru:"По-русски, пожалуйста."},{en:"Ukrainian is fine.",ru:"Подойдёт украинский."},{en:"We can use simple words.",ru:"Давайте попроще."}]},{id:"farewell",left:{en:"We’re here.",ru:"Мы на месте."},options:[{en:"Thank you!",ru:"Спасибо!"},{en:"Have a nice day!",ru:"Хорошего дня!"},{en:"Could you wait a minute?",ru:"Подождите минутку, пожалуйста."},{en:"I’ll leave a tip.",ru:"Оставлю чаевые."},{en:"Goodbye!",ru:"До свидания!"}]}];
+
+    const grid = document.getElementById('grid');
+    const langSel = document.getElementById('langSel');
+    const autoBtn = document.getElementById('autoBtn');
+    const speedSel = document.getElementById('speedSel');
+    const shuffleBtn = document.getElementById('shuffleBtn');
+
+    let rowAPIs = [];
+    let globalAuto = false;
+    let autoSpeed = parseInt(speedSel.value, 10);
+    let shuffleOn = false;
+
+    function makeRow(row){
+      const wrap = document.createElement('div');
+      wrap.className='row';
+
+      const left = document.createElement('div');
+      left.className='bubble left';
+      left.innerHTML = `
+        <div class="hdr"><div class="avatar">🧑‍✈️</div><span>Таксист / Taxi</span></div>
+        <div class="en">${row.left.en}</div>
+        <div class="ru">${row.left.ru}</div>
+      `;
+
+      const right = document.createElement('div');
+      right.className='slot';
+      right.innerHTML = `
+        <div class="top">
+          <div>Пассажир · свайп ↑/↓</div>
+          <div class="mini">
+            <button class="mbtn prev" title="Предыдущий">⏮</button>
+            <button class="mbtn play" title="Авто: пуск">▶</button>
+            <button class="mbtn pause" title="Пауза">⏸</button>
+            <button class="mbtn next" title="Следующий">⏭</button>
+          </div>
+        </div>
+        <div class="viewport">
+          <div class="ghost-up">↑</div>
+          <div class="ghost-down">↓</div>
+          <div class="shadow-top"></div>
+          <div class="shadow-bottom"></div>
+          <div class="page">
+            <div class="en"></div>
+            <div class="ru"></div>
+          </div>
+        </div>
+      `;
+
+      wrap.appendChild(left);
+      wrap.appendChild(right);
+
+      const vp = right.querySelector('.viewport');
+      const page = right.querySelector('.page');
+      const enEl = right.querySelector('.en');
+      const ruEl = right.querySelector('.ru');
+      const ghostUp = right.querySelector('.ghost-up');
+      const ghostDown = right.querySelector('.ghost-down');
+      const shTop = right.querySelector('.shadow-top');
+      const shBot = right.querySelector('.shadow-bottom');
+      const btnPrev = right.querySelector('.mbtn.prev');
+      const btnPlay = right.querySelector('.mbtn.play');
+      const btnPause = right.querySelector('.mbtn.pause');
+      const btnNext = right.querySelector('.mbtn.next');
+
+      let idx = 0, rowTimer = null, rowAuto = false, animating=false, interacting=false, startY=0, dragY=0, interactTimer=null;
+      function renderOption(){
+        const opt = row.options[idx];
+        enEl.textContent = opt.en;
+        ruEl.textContent = opt.ru;
+      }
+      renderOption();
+
+      const THRESH=70, MAX_ROT=16, FRICTION=0.30;
+
+      function onStart(y){
+        page.style.willChange='transform,opacity';
+        document.body.style.overflow='hidden';
+        interacting=true; clearTimeout(interactTimer);
+        startY=y;
+      }
+      function onMove(y){
+        dragY = y - startY;
+        const rotX = (-dragY/300)*MAX_ROT;
+        const damp = dragY*FRICTION;
+        page.style.transform = `translateY(${damp}px) rotateX(${rotX}deg)`;
+        const a = Math.min(Math.abs(dragY)/150,1);
+        if(dragY<0){ ghostUp.style.opacity=a; ghostDown.style.opacity=0; shTop.style.opacity=a*0.8; shBot.style.opacity=0; }
+        else { ghostDown.style.opacity=a; ghostUp.style.opacity=0; shBot.style.opacity=a*0.8; shTop.style.opacity=0; }
+      }
+      function onEnd(){
+        document.body.style.overflow='';
+        if(Math.abs(dragY)>THRESH){
+          const dir = dragY<0? -1: 1;
+          flipOut(dir, null);
+        } else {
+          snapBack();
+        }
+        dragY=0; ghostUp.style.opacity=0; ghostDown.style.opacity=0; shTop.style.opacity=0; shBot.style.opacity=0;
+        interactTimer = setTimeout(()=>{ interacting=false; }, 1200);
+      }
+
+      function flipOut(dir, forceIdx){
+        if(animating) return;
+        animating = true;
+        const off = dir<0? -vp.clientHeight : vp.clientHeight;
+        const rot = dir<0? -24 : 24;
+        page.style.transition = 'transform .24s ease-out, opacity .24s ease-out';
+        page.style.transform = `translateY(${off}px) rotateX(${rot}deg)`;
+        page.style.opacity = 0.65;
+        setTimeout(()=>{
+          if(forceIdx !== null && forceIdx !== undefined){
+            idx = forceIdx;
+          } else {
+            idx = (idx + (dir<0?1:-1) + row.options.length) % row.options.length;
+          }
+          renderOption();
+          page.style.transition = 'none';
+          page.style.transform = `translateY(${-off}px) rotateX(${-rot}deg)`;
+          page.style.opacity = 0.65;
+          requestAnimationFrame(()=>{
+            page.style.transition = 'transform .22s ease-out, opacity .22s ease-out';
+            page.style.transform = 'translateY(0) rotateX(0)';
+            page.style.opacity = 1;
+            setTimeout(()=>{ page.style.transition='none'; page.style.willChange='auto'; animating=false; },220);
+          });
+        }, 240);
+      }
+      function snapBack(){
+        page.style.transition = 'transform .16s ease-out';
+        page.style.transform = 'translateY(0) rotateX(0)';
+        setTimeout(()=>{ page.style.transition='none'; page.style.willChange='auto'; },160);
+      }
+
+      // per-row auto
+      function stepAuto(){
+        if(animating || interacting) return;
+        if(shuffleOn){
+          if(row.options.length <= 1){ flipOut(-1, null); return; }
+          let next = idx;
+          while(next === idx){ next = Math.floor(Math.random()*row.options.length); }
+          flipOut(-1, next);
+        } else {
+          flipOut(-1, null);
+        }
+      }
+      function startRowAuto(){
+        stopRowAuto();
+        rowAuto = true;
+        btnPlay.classList.add('on'); btnPause.classList.remove('on');
+        rowTimer = setInterval(stepAuto, autoSpeed);
+      }
+      function stopRowAuto(){
+        rowAuto = false;
+        btnPlay.classList.remove('on'); btnPause.classList.add('on');
+        if(rowTimer){ clearInterval(rowTimer); rowTimer=null; }
+      }
+      function refreshAuto(){
+        if(rowAuto){ startRowAuto(); }
+      }
+
+      // Long press to reset
+      let pressTimer=null;
+      function startPress(){ clearTimeout(pressTimer); pressTimer = setTimeout(()=>{ idx=0; renderOption(); },650); }
+      function cancelPress(){ clearTimeout(pressTimer); }
+
+      vp.addEventListener('touchstart',e=>{ e.preventDefault(); const t=e.touches[0]; onStart(t.clientY); startPress(); }, {passive:false});
+      vp.addEventListener('touchmove',e=>{ e.preventDefault(); const t=e.touches[0]; onMove(t.clientY); cancelPress(); }, {passive:false});
+      vp.addEventListener('touchend',e=>{ e.preventDefault(); onEnd(); cancelPress(); }, {passive:false});
+      vp.addEventListener('mousedown',e=>{ onStart(e.clientY); startPress(); });
+      window.addEventListener('mousemove',e=>onMove(e.clientY));
+      window.addEventListener('mouseup',()=>{ onEnd(); cancelPress(); });
+
+      // mini controls (prev/next/pause). Play назначим в build(), чтобы управлять остальными строками.
+      btnPrev.addEventListener('click', ()=> flipOut(1, null));
+      btnNext.addEventListener('click', ()=> flipOut(-1, null));
+      btnPause.addEventListener('click', ()=> stopRowAuto());
+
+      const api = {
+        el: wrap,
+        next(){ flipOut(-1, null); },
+        prev(){ flipOut(1, null); },
+        reset(){ idx=0; renderOption(); },
+        startAuto(){ startRowAuto(); },
+        stopAuto(){ stopRowAuto(); },
+        refreshAuto(){ refreshAuto(); },
+        getPlayBtn(){ return btnPlay; }
+      };
+      return { el: wrap, api };
+    }
+
+    function stopGlobalAutoUI(){
+      autoBtn.classList.remove('on');
+      autoBtn.textContent = 'Авто: Выкл';
+      autoBtn.setAttribute('aria-pressed','false');
+      globalAuto = false;
+    }
+    function startGlobalAutoUI(){
+      autoBtn.classList.add('on');
+      autoBtn.textContent = 'Авто: Вкл';
+      autoBtn.setAttribute('aria-pressed','true');
+      globalAuto = true;
+    }
+
+    function build(){
+      grid.innerHTML='';
+      rowAPIs = [];
+      ROWS.forEach((r, idx)=>{
+        const {el, api} = makeRow(r);
+        grid.appendChild(el);
+        rowAPIs.push(api);
+      });
+
+      // Назначаем Play так, чтобы он работал ТОЛЬКО для своей строки:
+      rowAPIs.forEach((apiSelf)=>{
+        const btn = apiSelf.getPlayBtn();
+        btn.addEventListener('click', ()=>{
+          // 1) Выключаем глобальный авто-режим, чтобы не крутил все строки
+          if(globalAuto){
+            rowAPIs.forEach(api=> api.stopAuto());
+            stopGlobalAutoUI();
+          }
+          // 2) Останавливаем авто у остальных строк
+          rowAPIs.forEach(api=> { if(api !== apiSelf) api.stopAuto(); });
+          // 3) Запускаем авто ТОЛЬКО у этой строки
+          apiSelf.startAuto();
+        });
+      });
+    }
+    build();
+
+    // Глобальная кнопка «Авто»: включает/выключает авто сразу для всех строк
+    function startGlobalAuto(){
+      startGlobalAutoUI();
+      rowAPIs.forEach(api=> api.startAuto());
+    }
+    function stopGlobalAuto(){
+      rowAPIs.forEach(api=> api.stopAuto());
+      stopGlobalAutoUI();
+    }
+    autoBtn.addEventListener('click', ()=> globalAuto ? stopGlobalAuto() : startGlobalAuto());
+
+    // Speed + shuffle controls
+    speedSel.addEventListener('change', ()=>{
+      autoSpeed = parseInt(speedSel.value,10);
+      rowAPIs.forEach(api=> api.refreshAuto()); // перезапуск интервалов у тех, кто в авто
+    });
+    shuffleBtn.addEventListener('click', ()=>{
+      shuffleOn = !shuffleOn;
+      shuffleBtn.classList.toggle('on', shuffleOn);
+      shuffleBtn.textContent = shuffleOn ? 'Случайно: Вкл' : 'Случайно: Выкл';
+      shuffleBtn.setAttribute('aria-pressed', shuffleOn ? 'true' : 'false');
+    });
+
+    langSel.addEventListener('change',()=>{
+      document.body.setAttribute('data-mode', langSel.value);
+    });
+  </script>
+</body>
+</html>
